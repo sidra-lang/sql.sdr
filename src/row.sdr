@@ -150,7 +150,7 @@ pub verified def rowGetVal(row: SqlRow, name: String): Result SqlVal SqlErr =
     }
 
 /// Get typed value by column name using `FromSql`.
-pub verified def rowGet(row: SqlRow, name: String): forall a. (FromSql a) => (SqlRow, String) -> Result a SqlErr = {
+pub verified def (FromSql a) => rowGet(row: SqlRow, name: String): Result a SqlErr = {
     let v = rowGetVal(row, name)?;
     match fromSql(v) {
         Ok(x) -> Ok(x),
@@ -159,7 +159,7 @@ pub verified def rowGet(row: SqlRow, name: String): forall a. (FromSql a) => (Sq
 }
 
 /// Get typed value by column index using `FromSql`.
-pub verified def rowGetAt(row: SqlRow, idx: Int): forall a. (FromSql a) => (SqlRow, Int) -> Result a SqlErr = {
+pub verified def (FromSql a) => rowGetAt(row: SqlRow, idx: Int): Result a SqlErr = {
     let v = rowGetValAt(row, idx)?;
     match fromSql(v) {
         Ok(x) -> Ok(x),
@@ -183,7 +183,7 @@ pub verified def runVal(dec: ValDecoder a, v: SqlVal): Result a SqlErr = match d
 }
 
 /// Generic `ValDecoder` backed by any `FromSql` instance.
-pub verified def fromSqlVal(): forall a. (FromSql a) => () -> ValDecoder a =
+pub verified def (FromSql a) => fromSqlVal(): ValDecoder a =
     ValDecoder((v) -> fromSql(v))
 
 /// Decode raw `SqlVal`.

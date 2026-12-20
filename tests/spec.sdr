@@ -31,15 +31,15 @@ use sql.dsl.{
 }
 use sql.migrate.{migration, migrate, schemaVersion}
 
-data OrderRecord : ToRow {
+data OrderRecord {
     id: Int64,
     sym: String,
     qty: Float,
     note: Option String,
-}
+} : ToRow
 
 instance Eq OrderRecord {
-    def eq(a, b) = {
+    def (==)(a, b) = {
         let noteEq = match (a.note, b.note) {
             (None, None) -> true,
             (Some(x), Some(y)) -> x == y,
@@ -49,8 +49,8 @@ instance Eq OrderRecord {
     }
 }
 
-data InnerDup : ToRow { x: Int }
-data OuterDup : ToRow { a: InnerDup, b: InnerDup }
+data InnerDup { x: Int } : ToRow
+data OuterDup { a: InnerDup, b: InnerDup } : ToRow
 data PosPair(Int, String) : ToRow
 
 data MockConn {

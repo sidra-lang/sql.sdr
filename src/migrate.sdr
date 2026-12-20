@@ -22,7 +22,7 @@ pub verified def migration(version: Int, name: String, statements: List String):
     ensures r -> r.version == version
 = MkMigration { version: version, name: name, statements: statements }
 
-def ensureMigrationsTable(conn): forall c. (SqlConn c) => c -> Result Void SqlErr = {
+def (SqlConn c) => ensureMigrationsTable(conn: c): Result Void SqlErr = {
     let _ = execSimple(
         conn,
         "CREATE TABLE IF NOT EXISTS _schema_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL)"
@@ -36,7 +36,7 @@ verified def isMissingMigrationTableErr(e: SqlErr): Bool =
     || strContains(e.message, "doesn't exist")
 
 /// Query the highest applied migration version (`0` if none applied yet or if `_schema_migrations` does not exist yet — safe on read-only DBs).
-pub def schemaVersion(conn): forall c. (SqlConn c) => c -> Result Int64 SqlErr =
+pub def (SqlConn c) => schemaVersion(conn: c): Result Int64 SqlErr =
     match dbQuery(conn, "SELECT COALESCE(MAX(version), 0) FROM _schema_migrations", Nil) {
         Ok(rs) -> {
             let row = rowAt(rs, 0)?;
@@ -47,7 +47,7 @@ pub def schemaVersion(conn): forall c. (SqlConn c) => c -> Result Int64 SqlErr =
             else Err(e),
     }
 
-def loadAppliedMigrations(conn): forall c. (SqlConn c) => c -> Result (Map String String, Int64) SqlErr = {
+def (SqlConn c) => loadAppliedMigrations(conn: c): Result (Map String String, Int64) SqlErr = {
     let rs = dbQuery(conn, "SELECT version, name FROM _schema_migrations ORDER BY version ASC", Nil)?;
     let map: Map String String = mapNew();
     let maxVer = cellNew(intToI64(0));
@@ -109,7 +109,7 @@ verified def validateAscending(ms: List Migration, prev: Int): Result Void SqlEr
         },
 }
 
-def execStmtsRec(conn, stmts: List String): forall c. (SqlConn c) => (c, List String) -> Result Void SqlErr =
+def (SqlConn c) => execStmtsRec(conn: c, stmts: List String): Result Void SqlErr =
     match stmts {
         Nil -> Ok(()),
         Cons(s, rest) -> {
@@ -120,7 +120,7 @@ def execStmtsRec(conn, stmts: List String): forall c. (SqlConn c) => (c, List St
 
 /// Apply all pending migrations idempotently inside a transaction, returning the number of newly applied migrations.
 /// Rejects skipped historical versions (`version < maxApplied` not present in `_schema_migrations`) or name mismatches.
-pub def migrate(conn, migrations: List Migration): forall c. (SqlConn c) => (c, List Migration) -> Result Int SqlErr = {
+pub def (SqlConn c) => migrate(conn: c, migrations: List Migration): Result Int SqlErr = {
     validateAscending(migrations, 0)?;
     withTx(conn, () -> {
         ensureMigrationsTable(conn)?;

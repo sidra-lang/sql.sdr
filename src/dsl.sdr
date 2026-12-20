@@ -85,7 +85,7 @@ pub data SelectQuery {
 
 pub verified def col(name: String): SqlExpr = ECol(name)
 pub verified def qcol(table: String, name: String): SqlExpr = EQualCol(table, name)
-pub verified def param(val): forall a. (ToSql a) => a -> SqlExpr = EParam(toSql(val))
+pub verified def (ToSql a) => param(val: a): SqlExpr = EParam(toSql(val))
 pub verified def paramBool(b: Bool): SqlExpr = EParam(sqlBool(b))
 pub verified def paramInt(n: Int): SqlExpr = EParam(sqlInt(n))
 pub verified def paramI64(n: Int64): SqlExpr = EParam(sqlI64(n))
@@ -438,7 +438,7 @@ pub data UpdateQuery {
 pub verified def updateTable(table: String): UpdateQuery =
     MkUpdateQuery { table: table, sets: Nil, whereExpr: None }
 
-pub verified def setCol(colName: String, val): forall a. (ToSql a) => (String, a) -> UpdateQuery -> UpdateQuery =
+pub verified def (ToSql a) => setCol(colName: String, val: a): UpdateQuery -> UpdateQuery =
     (uq: UpdateQuery) -> MkUpdateQuery {
         table: uq.table,
         sets: listAppend(uq.sets, [(colName, toSql(val))]),
@@ -846,43 +846,43 @@ pub verified def compileDelete(dialect: SqlDialect, dq: DeleteQuery): (String, L
 // ---- Generic Execution over `SqlConn` ----
 
 /// Run a `SelectQuery` and return raw `SqlRows`.
-pub def runSelectRows(conn, q: SelectQuery): forall c. (SqlConn c) => (c, SelectQuery) -> Result SqlRows SqlErr = {
+pub def (SqlConn c) => runSelectRows(conn: c, q: SelectQuery): Result SqlRows SqlErr = {
     let (sqlStr, params) = compileSelectChecked(dbDialect(conn), q)?;
     dbQuery(conn, sqlStr, params)
 }
 
 /// Run a `SelectQuery` and decode every row with `dec`.
-pub def runSelect(conn, q: SelectQuery, dec: RowDecoder a): forall c a. (SqlConn c) => (c, SelectQuery, RowDecoder a) -> Result (List a) SqlErr = {
+pub def (SqlConn c) => runSelect(conn: c, q: SelectQuery, dec: RowDecoder a): Result (List a) SqlErr = {
     let (sqlStr, params) = compileSelectChecked(dbDialect(conn), q)?;
     queryAs(conn, sqlStr, params, dec)
 }
 
 /// Run a `SelectQuery` expecting exactly 1 row.
-pub def runSelectOne(conn, q: SelectQuery, dec: RowDecoder a): forall c a. (SqlConn c) => (c, SelectQuery, RowDecoder a) -> Result a SqlErr = {
+pub def (SqlConn c) => runSelectOne(conn: c, q: SelectQuery, dec: RowDecoder a): Result a SqlErr = {
     let (sqlStr, params) = compileSelectChecked(dbDialect(conn), q)?;
     queryOne(conn, sqlStr, params, dec)
 }
 
 /// Run a `SelectQuery` expecting 0 or 1 row.
-pub def runSelectOneOpt(conn, q: SelectQuery, dec: RowDecoder a): forall c a. (SqlConn c) => (c, SelectQuery, RowDecoder a) -> Result (Option a) SqlErr = {
+pub def (SqlConn c) => runSelectOneOpt(conn: c, q: SelectQuery, dec: RowDecoder a): Result (Option a) SqlErr = {
     let (sqlStr, params) = compileSelectChecked(dbDialect(conn), q)?;
     queryOneOpt(conn, sqlStr, params, dec)
 }
 
 /// Run an `InsertQuery`.
-pub def runInsert(conn, iq: InsertQuery): forall c. (SqlConn c) => (c, InsertQuery) -> Result Int64 SqlErr = {
+pub def (SqlConn c) => runInsert(conn: c, iq: InsertQuery): Result Int64 SqlErr = {
     let (sqlStr, params) = compileInsertChecked(dbDialect(conn), iq)?;
     dbExec(conn, sqlStr, params)
 }
 
 /// Run an `UpdateQuery`.
-pub def runUpdate(conn, uq: UpdateQuery): forall c. (SqlConn c) => (c, UpdateQuery) -> Result Int64 SqlErr = {
+pub def (SqlConn c) => runUpdate(conn: c, uq: UpdateQuery): Result Int64 SqlErr = {
     let (sqlStr, params) = compileUpdateChecked(dbDialect(conn), uq)?;
     dbExec(conn, sqlStr, params)
 }
 
 /// Run a `DeleteQuery`.
-pub def runDelete(conn, dq: DeleteQuery): forall c. (SqlConn c) => (c, DeleteQuery) -> Result Int64 SqlErr = {
+pub def (SqlConn c) => runDelete(conn: c, dq: DeleteQuery): Result Int64 SqlErr = {
     let (sqlStr, params) = compileDeleteChecked(dbDialect(conn), dq)?;
     dbExec(conn, sqlStr, params)
 }

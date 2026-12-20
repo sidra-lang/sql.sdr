@@ -13,12 +13,12 @@ use sql.value.{
 use sql.row.{SqlRows, SqlRow, RowDecoder, rowsCount, rowAt, decodeRow, decodeRows}
 
 /// SQL dialect controlling identifier quoting and positional bind placeholder formatting.
-pub data SqlDialect : Eq {
+pub data SqlDialect {
     DialectSqlite,
     DialectPostgres,
     DialectMysql,
     DialectDuckdb,
-}
+} : Eq
 
 pub verified def formatSqlDialect(d: SqlDialect): String = match d {
     DialectSqlite -> "sqlite",
@@ -308,25 +308,25 @@ pub concept SqlConn c {
 }
 
 /// Execute a parameterized SQL statement returning affected row count.
-pub def execSql(conn, sql: String, params: List SqlVal): forall c. (SqlConn c) => (c, String, List SqlVal) -> Result Int64 SqlErr =
+pub def (SqlConn c) => execSql(conn: c, sql: String, params: List SqlVal): Result Int64 SqlErr =
     dbExec(conn, sql, params)
 
 /// Execute a SQL statement with zero parameters.
-pub def execSimple(conn, sql: String): forall c. (SqlConn c) => (c, String) -> Result Int64 SqlErr =
+pub def (SqlConn c) => execSimple(conn: c, sql: String): Result Int64 SqlErr =
     dbExec(conn, sql, Nil)
 
 /// Execute a parameterized query returning raw `SqlRows`.
-pub def queryRows(conn, sql: String, params: List SqlVal): forall c. (SqlConn c) => (c, String, List SqlVal) -> Result SqlRows SqlErr =
+pub def (SqlConn c) => queryRows(conn: c, sql: String, params: List SqlVal): Result SqlRows SqlErr =
     dbQuery(conn, sql, params)
 
 /// Execute a parameterized query and decode every row with `dec`.
-pub def queryAs(conn, sql: String, params: List SqlVal, dec: RowDecoder a): forall c a. (SqlConn c) => (c, String, List SqlVal, RowDecoder a) -> Result (List a) SqlErr = {
+pub def (SqlConn c) => queryAs(conn: c, sql: String, params: List SqlVal, dec: RowDecoder a): Result (List a) SqlErr = {
     let rs = dbQuery(conn, sql, params)?;
     decodeRows(dec, rs)
 }
 
 /// Execute a parameterized query and decode a single required row (fails with `ErrNotFound` if empty, `ErrDecode` if >1 row).
-pub def queryOne(conn, sql: String, params: List SqlVal, dec: RowDecoder a): forall c a. (SqlConn c) => (c, String, List SqlVal, RowDecoder a) -> Result a SqlErr = {
+pub def (SqlConn c) => queryOne(conn: c, sql: String, params: List SqlVal, dec: RowDecoder a): Result a SqlErr = {
     let rs = dbQuery(conn, sql, params)?;
     let n = rowsCount(rs);
     if (n == 0) Err(sqlErr(ErrNotFound, 0, 0, "queryOne returned 0 rows"))
@@ -338,7 +338,7 @@ pub def queryOne(conn, sql: String, params: List SqlVal, dec: RowDecoder a): for
 }
 
 /// Execute a parameterized query and decode 0 or 1 row (fails with `ErrDecode` if >1 row).
-pub def queryOneOpt(conn, sql: String, params: List SqlVal, dec: RowDecoder a): forall c a. (SqlConn c) => (c, String, List SqlVal, RowDecoder a) -> Result (Option a) SqlErr = {
+pub def (SqlConn c) => queryOneOpt(conn: c, sql: String, params: List SqlVal, dec: RowDecoder a): Result (Option a) SqlErr = {
     let rs = dbQuery(conn, sql, params)?;
     let n = rowsCount(rs);
     if (n == 0) Ok(None)
@@ -351,25 +351,25 @@ pub def queryOneOpt(conn, sql: String, params: List SqlVal, dec: RowDecoder a): 
 }
 
 /// Execute a SQL statement using portable `:name` parameters.
-pub def execNamed(conn, sql: String, named: List SqlParam): forall c. (SqlConn c) => (c, String, List SqlParam) -> Result Int64 SqlErr = {
+pub def (SqlConn c) => execNamed(conn: c, sql: String, named: List SqlParam): Result Int64 SqlErr = {
     let (rewritten, params) = bindNamedSql(dbDialect(conn), sql, named)?;
     dbExec(conn, rewritten, params)
 }
 
 /// Execute a query using portable `:name` parameters and decode rows with `dec`.
-pub def queryNamed(conn, sql: String, named: List SqlParam, dec: RowDecoder a): forall c a. (SqlConn c) => (c, String, List SqlParam, RowDecoder a) -> Result (List a) SqlErr = {
+pub def (SqlConn c) => queryNamed(conn: c, sql: String, named: List SqlParam, dec: RowDecoder a): Result (List a) SqlErr = {
     let (rewritten, params) = bindNamedSql(dbDialect(conn), sql, named)?;
     queryAs(conn, rewritten, params, dec)
 }
 
 /// Execute a query using portable `:name` parameters and decode at most one row.
-pub def queryNamedOneOpt(conn, sql: String, named: List SqlParam, dec: RowDecoder a): forall c a. (SqlConn c) => (c, String, List SqlParam, RowDecoder a) -> Result (Option a) SqlErr = {
+pub def (SqlConn c) => queryNamedOneOpt(conn: c, sql: String, named: List SqlParam, dec: RowDecoder a): Result (Option a) SqlErr = {
     let (rewritten, params) = bindNamedSql(dbDialect(conn), sql, named)?;
     queryOneOpt(conn, rewritten, params, dec)
 }
 
 /// Run `body` inside a transaction. Commits on `Ok`, automatically rolls back on body `Err` or commit `Err`.
-pub def withTx(conn, body: () -> Result a SqlErr): forall c a. (SqlConn c) => (c, () -> Result a SqlErr) -> Result a SqlErr = {
+pub def (SqlConn c) => withTx(conn: c, body: () -> Result a SqlErr): Result a SqlErr = {
     dbBegin(conn)?;
     match body() {
         Ok(res) -> match dbCommit(conn) {
@@ -422,7 +422,7 @@ verified def validateRowFields(opName: String, fields: List (String, SqlVal)): R
     }
 
 /// Insert a `ToRow` record into `table` using parameterized placeholders.
-pub def insertRow(conn, table: String, rec): forall c r. (SqlConn c, ToRow r) => (c, String, r) -> Result Int64 SqlErr = {
+pub def (SqlConn c, ToRow r) => insertRow(conn: c, table: String, rec: r): Result Int64 SqlErr = {
     let fields = toRowFields(rec);
     validateRowFields("insertRow", fields)?;
     let d = dbDialect(conn);
@@ -459,12 +459,7 @@ verified def strInList(xs: List String, target: String): Bool = match xs {
 }
 
 /// Upsert a `ToRow` record into `table` (`ON CONFLICT (conflictCols) DO UPDATE SET ...`, or `ON DUPLICATE KEY UPDATE` on MySQL).
-pub def upsertRow(
-    conn,
-    table: String,
-    conflictCols: List String,
-    rec
-): forall c r. (SqlConn c, ToRow r) => (c, String, List String, r) -> Result Int64 SqlErr = {
+pub def (SqlConn c, ToRow r) => upsertRow(conn: c, table: String, conflictCols: List String, rec: r): Result Int64 SqlErr = {
     let fields = toRowFields(rec);
     validateRowFields("upsertRow", fields)?;
     match conflictCols {

@@ -183,8 +183,8 @@ pub verified def bytesEq(a: SqlBytes, b: SqlBytes): Bool = match (a, b) {
     (MkSqlBytes(ia), MkSqlBytes(ib)) -> iaBytesEq(ia, ib),
 }
 
-pub instance Eq SqlBytes {
-    def eq(a, b) = bytesEq(a, b)
+instance Eq SqlBytes {
+    def (==)(a, b) = bytesEq(a, b)
 }
 
 /// Human-readable representation of `SqlBytes`.
@@ -201,8 +201,8 @@ pub data SqlVal {
     SqlBlob(SqlBytes),
 }
 
-pub instance Eq SqlVal {
-    def eq(a, b) = match (a, b) {
+instance Eq SqlVal {
+    def (==)(a, b) = match (a, b) {
         (SqlNull, SqlNull) -> true,
         (SqlBool(x), SqlBool(y)) -> x == y,
         (SqlInt(x), SqlInt(y)) -> x == y,
@@ -255,7 +255,7 @@ pub verified def sqlValTypeName(v: SqlVal): String = match v {
 }
 
 /// Portable SQL error category.
-pub data SqlErrKind : Eq {
+pub data SqlErrKind {
     ErrConnect,
     ErrSyntax,
     ErrConstraint,
@@ -266,7 +266,7 @@ pub data SqlErrKind : Eq {
     ErrDecode,
     ErrState,
     ErrInternal,
-}
+} : Eq
 
 /// Format `SqlErrKind` as a short tag string.
 pub verified def formatSqlErrKind(k: SqlErrKind): String = match k {
@@ -293,8 +293,8 @@ pub data SqlErr {
     },
 }
 
-pub instance Eq SqlErr {
-    def eq(a, b) = {
+instance Eq SqlErr {
+    def (==)(a, b) = {
         let colEq = match (a.column, b.column) {
             (None, None) -> true,
             (Some(x), Some(y)) -> x == y,
@@ -333,31 +333,31 @@ pub concept ToSql a {
     def toSql(x: a): SqlVal
 }
 
-pub instance ToSql SqlVal {
+instance ToSql SqlVal {
     def toSql(v) = v
 }
 
-pub instance ToSql Bool {
+instance ToSql Bool {
     def toSql(b) = SqlBool(b)
 }
 
-pub instance ToSql Int {
+instance ToSql Int {
     def toSql(n) = SqlInt(n)
 }
 
-pub instance ToSql Float {
+instance ToSql Float {
     def toSql(x) = SqlFloat(x)
 }
 
-pub instance ToSql String {
+instance ToSql String {
     def toSql(s) = SqlText(s)
 }
 
-pub instance ToSql SqlBytes {
+instance ToSql SqlBytes {
     def toSql(bs) = SqlBlob(bs)
 }
 
-pub instance (ToSql a) => ToSql (Option a) {
+instance (ToSql a) => ToSql (Option a) {
     def toSql(opt) = match opt {
         Some(v) -> toSql(v),
         None -> SqlNull,
@@ -369,11 +369,11 @@ pub concept FromSql a {
     def fromSql(v: SqlVal): Result a SqlErr
 }
 
-pub instance FromSql SqlVal {
+instance FromSql SqlVal {
     def fromSql(v) = Ok(v)
 }
 
-pub instance FromSql Bool {
+instance FromSql Bool {
     def fromSql(v) = match v {
         SqlBool(b) -> Ok(b),
         SqlInt(n) -> Ok(n != intToI64(0)),
@@ -382,7 +382,7 @@ pub instance FromSql Bool {
     }
 }
 
-pub instance FromSql Int {
+instance FromSql Int {
     def fromSql(v) = match v {
         SqlInt(n) -> Ok(n),
         SqlBool(b) -> Ok(if (b) 1 else 0),
@@ -406,7 +406,7 @@ verified def i64ToFloat(n: Int64): Float = {
     }
 }
 
-pub instance FromSql Float {
+instance FromSql Float {
     def fromSql(v) = match v {
         SqlFloat(x) -> Ok(x),
         SqlInt(n) -> Ok(i64ToFloat(n)),
@@ -415,7 +415,7 @@ pub instance FromSql Float {
     }
 }
 
-pub instance FromSql String {
+instance FromSql String {
     def fromSql(v) = match v {
         SqlText(s) -> Ok(s),
         SqlNull -> Err(sqlErr(ErrNullValue, 0, 0, "expected String, got NULL")),
@@ -423,7 +423,7 @@ pub instance FromSql String {
     }
 }
 
-pub instance FromSql SqlBytes {
+instance FromSql SqlBytes {
     def fromSql(v) = match v {
         SqlBlob(bs) -> Ok(bs),
         SqlNull -> Err(sqlErr(ErrNullValue, 0, 0, "expected SqlBytes, got NULL")),
@@ -431,7 +431,7 @@ pub instance FromSql SqlBytes {
     }
 }
 
-pub instance (FromSql a) => FromSql (Option a) {
+instance (FromSql a) => FromSql (Option a) {
     def fromSql(v) = match v {
         SqlNull -> Ok(None),
         _ -> {
@@ -442,16 +442,16 @@ pub instance (FromSql a) => FromSql (Option a) {
 }
 
 /// Named SQL bind parameter (`"sym" := "BTC"`).
-pub data SqlParam : Eq {
+pub data SqlParam {
     SqlParam(String, SqlVal),
-}
+} : Eq
 
 /// Bind a named parameter using any `ToSql` value: `"sym" := "BTC"`.
-pub verified def (:=)(name, val): forall a. (ToSql a) => (String, a) -> SqlParam =
+pub verified def (ToSql a) => (:=)(name: String, val: a): SqlParam =
     SqlParam(name, toSql(val))
 
 /// Convert any `ToSql` value to `SqlVal` concisely for positional parameter lists: `[p("BTC"), p(42)]`.
-pub verified def p(val): forall a. (ToSql a) => a -> SqlVal =
+pub verified def (ToSql a) => p(val: a): SqlVal =
     toSql(val)
 
 /// Zero-boilerplate `Generic`-derivable record serialization to `(columnName, SqlVal)` pairs.
@@ -460,7 +460,7 @@ pub concept ToRow a {
     def toRowFields(x: a): List (String, SqlVal)
 }
 
-pub instance ToRow Unit {
+instance ToRow Unit {
     def toRowFields(_) = Nil
 }
 
@@ -484,36 +484,36 @@ instance (ToRow a) => ToRow (Ctor l a) {
     }
 }
 
-pub instance (ToRow a, ToRow b) => ToRow (Prod a b) {
+instance (ToRow a, ToRow b) => ToRow (Prod a b) {
     def toRowFields(x) = match x {
         Prod(a, b) -> listAppend(toRowFields(a), toRowFields(b)),
     }
 }
 
-pub instance ToRow Bool {
+instance ToRow Bool {
     def toRowFields(v) = [("", toSql(v))]
 }
 
-pub instance ToRow Int {
+instance ToRow Int {
     def toRowFields(v) = [("", toSql(v))]
 }
 
-pub instance ToRow Float {
+instance ToRow Float {
     def toRowFields(v) = [("", toSql(v))]
 }
 
-pub instance ToRow String {
+instance ToRow String {
     def toRowFields(v) = [("", toSql(v))]
 }
 
-pub instance ToRow SqlBytes {
+instance ToRow SqlBytes {
     def toRowFields(v) = [("", toSql(v))]
 }
 
-pub instance ToRow SqlVal {
+instance ToRow SqlVal {
     def toRowFields(v) = [("", v)]
 }
 
-pub instance (ToSql a) => ToRow (Option a) {
+instance (ToSql a) => ToRow (Option a) {
     def toRowFields(v) = [("", toSql(v))]
 }
