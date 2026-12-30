@@ -7,6 +7,7 @@ use std.control
 use std.str.{intToStr, i64ToStr, floatToStr, boolToStr}
 use std.buf.{bufNew, bufPushByte, bufPushStr, bufToString}
 use std.generic.{Unit, Prod, Field, Ctor, fieldName}
+use sys.ffi.{withBytes}
 
 /// Immutable binary byte buffer for SQL `BLOB` values (`Send`-safe and portable across all Sidra targets).
 pub data SqlBytes {
@@ -161,8 +162,26 @@ pub verified def bytesFromPtr(p: Ptr, len: Int): SqlBytes
         MkSqlBytes(arrayFreeze(arr))
     }
 
-/// Copy `SqlBytes` into a fresh GC-managed non-null raw byte buffer (`Ptr`, `len` bytes).
-/// When empty, returns a 1-byte GC-managed sentinel buffer paired with length `0`.
+/// Borrow `SqlBytes` as a non-null RC-managed `local Ptr` and byte length for the duration of `f`.
+/// When empty, passes a 1-byte zeroed sentinel buffer paired with length `0`.
+pub def withBytesPtr(bs: SqlBytes, f: (local Ptr, Int) ->[local] r / e): r / e = match bs {
+    MkSqlBytes(ia) -> {
+        let n = immArrayLen(ia);
+        let allocLen = if (n <= 0) 1 else n;
+        withBytes(allocLen, (buf) -> {
+            let i = cell 0;
+            while (@i < n) {
+                let idx = @i;
+                ptrSetByte(buf, idx, immArrayGet(ia, idx) & 255);
+                i <- idx + 1
+            };
+            f(buf, n)
+        })
+    },
+}
+
+/// Deprecated: returns an unmanaged raw `Ptr` that leaks under pure Perceus RC.
+/// Use `withBytesPtr` instead.
 pub verified def bytesToPtr(bs: SqlBytes): (Ptr, Int) = match bs {
     MkSqlBytes(ia) -> iaToPtr(ia),
 }
