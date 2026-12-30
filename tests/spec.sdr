@@ -4,6 +4,7 @@
 
 use std.option.{Option, Some, None}
 use std.list
+use std.control
 use std.result.{Result, Ok, Err}
 use std.str.{intToStr, i64ToStr}
 use sys.io.eprintLn
@@ -136,7 +137,7 @@ def testValuesAndGenericToRow(): Result Void String = {
 
     let o = OrderRecord { id: intToI64(7), sym: "BTCUSDT", qty: 1.5, note: None };
     let fs = toRowFields(o);
-    assertTrue("ToRow field count == 4", std.list.listLen(fs) == 4)?;
+    assertTrue("ToRow field count == 4", std.control.len(fs) == 4)?;
     match fs {
         Cons(("id", SqlInt(v0)), Cons(("sym", SqlText(v1)), Cons(("qty", SqlFloat(v2)), Cons(("note", SqlNull), Nil)))) -> {
             assertTrue("ToRow id == 7", v0 == intToI64(7))?;
@@ -161,7 +162,7 @@ def testValuesAndGenericToRow(): Result Void String = {
 }
 
 def makeArrStr(xs: List String): ImmArray String = {
-    let n = std.list.listLen(xs);
+    let n = std.control.len(xs);
     let a = arrayNew(n, "");
     let cur = cellNew(xs);
     let i = cellNew(0);
@@ -175,7 +176,7 @@ def makeArrStr(xs: List String): ImmArray String = {
 }
 
 def makeArrVal(xs: List SqlVal): ImmArray SqlVal = {
-    let n = std.list.listLen(xs);
+    let n = std.control.len(xs);
     let a = arrayNew(n, SqlNull);
     let cur = cellNew(xs);
     let i = cellNew(0);
@@ -189,7 +190,7 @@ def makeArrVal(xs: List SqlVal): ImmArray SqlVal = {
 }
 
 def makeArrRows(rs: List (ImmArray SqlVal)): ImmArray (ImmArray SqlVal) = {
-    let n = std.list.listLen(rs);
+    let n = std.control.len(rs);
     let emptyR = arrayFreeze(arrayNew(0, SqlNull));
     let a = arrayNew(n, emptyR);
     let cur = cellNew(rs);
@@ -231,7 +232,7 @@ def testRowDecoderAndMockConn(): Result Void String = {
         Err(e) -> Err(formatSqlErr(e))?,
         Ok((s1, p1)) -> {
             assertTrue("sqlite named rewrite", s1 == "SELECT ':ignored', col::text FROM orders WHERE sym = ? AND qty > ? -- :comment")?;
-            assertTrue("sqlite named params len == 2", std.list.listLen(p1) == 2)?
+            assertTrue("sqlite named params len == 2", std.control.len(p1) == 2)?
         },
     };
     match bindNamedSql(DialectPostgres, rawSql, ["sym" := "BTC", "min_qty" := 1.0]) {
@@ -245,7 +246,7 @@ def testRowDecoderAndMockConn(): Result Void String = {
         Err(e) -> Err(formatSqlErr(e))?,
         Ok((sRep, pRep)) -> {
             assertTrue("sqlite repeated + bracket ident", sRep == "SELECT [col:name], ?, ? FROM t")?;
-            assertTrue("repeated param count == 2", std.list.listLen(pRep) == 2)?
+            assertTrue("repeated param count == 2", std.control.len(pRep) == 2)?
         },
     };
     match bindNamedSql(DialectMysql, "SELECT 'it\\'s :x' WHERE a = :a", ["a" := 1]) {
@@ -301,7 +302,7 @@ def testRowDecoderAndMockConn(): Result Void String = {
         |> limit(10);
     let (pgSql, pgParams) = compileSelect(DialectPostgres, q);
     assertTrue("DSL JOIN + groupByExprs", pgSql == "SELECT \"o\".\"sym\", SUM(\"o\".\"qty\") AS \"total_qty\" FROM \"orders\" AS \"o\" INNER JOIN \"fills\" AS \"f\" ON (\"o\".\"id\" = \"f\".\"oid\") WHERE ((\"o\".\"sym\" = $1) AND (\"o\".\"qty\" > $2)) GROUP BY \"o\".\"sym\" ORDER BY \"o\".\"sym\" ASC LIMIT 10")?;
-    assertTrue("DSL param count == 2", std.list.listLen(pgParams) == 2)?;
+    assertTrue("DSL param count == 2", std.control.len(pgParams) == 2)?;
 
     let (offSql, _) = compileSelect(DialectSqlite, fromTable("orders") |> offset(5));
     assertTrue("SQLite offset without limit emits LIMIT -1", offSql == "SELECT * FROM \"orders\" LIMIT -1 OFFSET 5")?;
@@ -363,35 +364,35 @@ def testContractAndBoundaryRegressions(): Result Void String = {
         Err(e) -> Err(formatSqlErr(e))?,
         Ok((sqlStr, ps)) -> {
             assertTrue("DSL emits $1..$3 placeholders", sqlStr == "SELECT \"id\" FROM \"orders\" WHERE ((\"sym\" = $1) AND (\"tier\" IN ($2, $3)))")?;
-            assertTrue("DSL param count == 3", std.list.listLen(ps) == 3)?
+            assertTrue("DSL param count == 3", std.control.len(ps) == 3)?
         },
     };
     match compileUpdateChecked(DialectSqlite, updateTable("orders") |> setCol("sym", inj) |> whereUpdate(dslEq(dcol("id"), paramI64(intToI64(5))))) {
         Err(e) -> Err(formatSqlErr(e))?,
         Ok((uSql, uParams)) -> {
             assertTrue("UPDATE uses placeholders only", uSql == "UPDATE \"orders\" SET \"sym\" = ? WHERE (\"id\" = ?)")?;
-            assertTrue("UPDATE params count == 2", std.list.listLen(uParams) == 2)?
+            assertTrue("UPDATE params count == 2", std.control.len(uParams) == 2)?
         },
     };
     match compileDeleteChecked(DialectPostgres, deleteFrom("orders") |> whereDelete(between(dcol("qty"), paramFloat(1.0), paramFloat(9.0)))) {
         Err(e) -> Err(formatSqlErr(e))?,
         Ok((dSql, dParams)) -> {
             assertTrue("DELETE uses $1/$2", dSql == "DELETE FROM \"orders\" WHERE (\"qty\" BETWEEN $1 AND $2)")?;
-            assertTrue("DELETE params count == 2", std.list.listLen(dParams) == 2)?
+            assertTrue("DELETE params count == 2", std.control.len(dParams) == 2)?
         },
     };
 
     // bindNamedSql boundary inputs (empty, trailing colon, unclosed quote/comment)
     match bindNamedSql(DialectPostgres, "", Nil) {
-        Ok((s0, p0)) -> assertTrue("empty bindNamedSql", s0 == "" && std.list.listLen(p0) == 0)?,
+        Ok((s0, p0)) -> assertTrue("empty bindNamedSql", s0 == "" && std.control.len(p0) == 0)?,
         Err(e) -> Err(formatSqlErr(e))?,
     };
     match bindNamedSql(DialectSqlite, "SELECT 'unclosed :x", Nil) {
-        Ok((su, pu)) -> assertTrue("unclosed quote ignored", su == "SELECT 'unclosed :x" && std.list.listLen(pu) == 0)?,
+        Ok((su, pu)) -> assertTrue("unclosed quote ignored", su == "SELECT 'unclosed :x" && std.control.len(pu) == 0)?,
         Err(e) -> Err(formatSqlErr(e))?,
     };
     match bindNamedSql(DialectSqlite, "SELECT /* unclosed :x", Nil) {
-        Ok((sc, pc)) -> assertTrue("unclosed comment ignored", sc == "SELECT /* unclosed :x" && std.list.listLen(pc) == 0)?,
+        Ok((sc, pc)) -> assertTrue("unclosed comment ignored", sc == "SELECT /* unclosed :x" && std.control.len(pc) == 0)?,
         Err(e) -> Err(formatSqlErr(e))?,
     };
 

@@ -3,6 +3,7 @@
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.list.{listRev, listAppend}
+use std.control
 use std.str.{intToStr, i64ToStr, floatToStr, boolToStr}
 use std.buf.{bufNew, bufPushByte, bufPushStr, bufToString}
 use std.generic.{Unit, Prod, Field, Ctor, fieldName}
@@ -89,7 +90,7 @@ pub verified def bytesEmpty(): SqlBytes = MkSqlBytes(arrayFreeze(arrayNew(0, 0))
 pub verified def bytesFromList(xs: List Int): SqlBytes
     ensures r -> bytesLen(r) >= 0
 = {
-    let n = std.list.listLen(xs);
+    let n = std.control.len(xs);
     let arr = arrayNew(n, 0);
     let cur = cellNew(xs);
     let hasMore = cellNew(match xs { Nil -> false, Cons(_, _) -> true });
