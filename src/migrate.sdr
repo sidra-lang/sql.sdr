@@ -10,158 +10,158 @@ use sql.conn.{SqlConn, dbDialect, renderPlaceholder, dbExec, dbQuery, withTx, ex
 
 /// Versioned schema migration unit.
 pub data Migration {
-    MkMigration {
-        version: Int,
-        name: String,
-        statements: List String,
-    },
+  MkMigration {
+    version: Int,
+    name: String,
+    statements: List String,
+  },
 }
 
 /// Construct a `Migration`.
 pub verified def migration(version: Int, name: String, statements: List String): Migration
-    ensures r -> r.version == version
+  ensures r -> r.version == version
 = MkMigration { version: version, name: name, statements: statements }
 
 def (SqlConn c) => ensureMigrationsTable(conn: c): Result Void SqlErr = {
-    let _ = execSimple(
-        conn,
-        "CREATE TABLE IF NOT EXISTS _schema_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL)"
-    )?;
-    Ok(())
+  let _ = execSimple(
+    conn,
+    "CREATE TABLE IF NOT EXISTS _schema_migrations (version BIGINT PRIMARY KEY, name TEXT NOT NULL)"
+  )?;
+  Ok(())
 }
 
 verified def isMissingMigrationTableErr(e: SqlErr): Bool =
-    strContains(e.message, "no such table")
-    || strContains(e.message, "does not exist")
-    || strContains(e.message, "doesn't exist")
+  strContains(e.message, "no such table")
+  || strContains(e.message, "does not exist")
+  || strContains(e.message, "doesn't exist")
 
 /// Query the highest applied migration version (`0` if none applied yet or if `_schema_migrations` does not exist yet — safe on read-only DBs).
 pub def (SqlConn c) => schemaVersion(conn: c): Result Int64 SqlErr =
-    match dbQuery(conn, "SELECT COALESCE(MAX(version), 0) FROM _schema_migrations", Nil) {
-        Ok(rs) -> {
-            let row = rowAt(rs, 0)?;
-            decodeRow(fieldAt(0, i64), row)
-        },
-        Err(e) ->
-            if (isMissingMigrationTableErr(e)) Ok(intToI64(0))
-            else Err(e),
-    }
+  match dbQuery(conn, "SELECT COALESCE(MAX(version), 0) FROM _schema_migrations", Nil) {
+    Ok(rs) -> {
+      let row = rowAt(rs, 0)?;
+      decodeRow(fieldAt(0, i64), row)
+    },
+    Err(e) ->
+      if (isMissingMigrationTableErr(e)) Ok(intToI64(0))
+      else Err(e),
+  }
 
 def (SqlConn c) => loadAppliedMigrations(conn: c): Result (Map String String, Int64) SqlErr = {
-    let rs = dbQuery(conn, "SELECT version, name FROM _schema_migrations ORDER BY version ASC", Nil)?;
-    let map: Map String String = mapNew();
-    let maxVer = cellNew(intToI64(0));
-    let n = rowsCount(rs);
-    let i = cellNew(0);
-    let hasErr = cellNew(false);
-    let errCell: Cell (Option SqlErr) = cellNew(None);
-    while (cellGet(i) < n && !cellGet(hasErr))
-        invariant cellGet(i) >= 0 && cellGet(i) <= n
-    {
-        let idx = cellGet(i);
-        match rowAt(rs, idx) {
-            Err(e) -> {
+  let rs = dbQuery(conn, "SELECT version, name FROM _schema_migrations ORDER BY version ASC", Nil)?;
+  let map: Map String String = mapNew();
+  let maxVer = cellNew(intToI64(0));
+  let n = rowsCount(rs);
+  let i = cellNew(0);
+  let hasErr = cellNew(false);
+  let errCell: Cell (Option SqlErr) = cellNew(None);
+  while (cellGet(i) < n && !cellGet(hasErr))
+    invariant cellGet(i) >= 0 && cellGet(i) <= n
+  {
+    let idx = cellGet(i);
+    match rowAt(rs, idx) {
+      Err(e) -> {
+        cellSet(hasErr, true);
+        cellSet(errCell, Some(e))
+      },
+      Ok(row) -> {
+        let vRes: Result Int64 SqlErr = rowGetAt(row, 0);
+        match vRes {
+          Err(e) -> {
+            cellSet(hasErr, true);
+            cellSet(errCell, Some(e))
+          },
+          Ok(v) -> {
+            let nmRes: Result String SqlErr = rowGetAt(row, 1);
+            match nmRes {
+              Err(e) -> {
                 cellSet(hasErr, true);
                 cellSet(errCell, Some(e))
-            },
-            Ok(row) -> {
-                let vRes: Result Int64 SqlErr = rowGetAt(row, 0);
-                match vRes {
-                    Err(e) -> {
-                        cellSet(hasErr, true);
-                        cellSet(errCell, Some(e))
-                    },
-                    Ok(v) -> {
-                        let nmRes: Result String SqlErr = rowGetAt(row, 1);
-                        match nmRes {
-                            Err(e) -> {
-                                cellSet(hasErr, true);
-                                cellSet(errCell, Some(e))
-                            },
-                            Ok(nm) -> {
-                                mapInsert(map, i64ToStr(v), nm);
-                                if (v > cellGet(maxVer)) cellSet(maxVer, v) else ()
-                            },
-                        }
-                    },
-                }
-            },
-        };
-        cellSet(i, idx + 1)
+              },
+              Ok(nm) -> {
+                mapInsert(map, i64ToStr(v), nm);
+                if (v > cellGet(maxVer)) cellSet(maxVer, v) else ()
+              },
+            }
+          },
+        }
+      },
     };
-    match cellGet(errCell) {
-        Some(e) -> Err(e),
-        None -> Ok((map, cellGet(maxVer))),
-    }
+    cellSet(i, idx + 1)
+  };
+  match cellGet(errCell) {
+    Some(e) -> Err(e),
+    None -> Ok((map, cellGet(maxVer))),
+  }
 }
 
 verified def validateAscending(ms: List Migration, prev: Int): Result Void SqlErr
-    requires prev >= 0
+  requires prev >= 0
 = match ms {
-    Nil -> Ok(()),
-    Cons(m, rest) ->
-        if (m.version <= 0) {
-            Err(sqlErr(ErrState, 0, 0, "migration version must be > 0, got " + intToStr(m.version)))
-        } else if (m.version <= prev) {
-            Err(sqlErr(ErrState, 0, 0, "migrations must be strictly ascending: " + intToStr(m.version) + " after " + intToStr(prev)))
-        } else {
-            validateAscending(rest, m.version)
-        },
+  Nil -> Ok(()),
+  Cons(m, rest) ->
+    if (m.version <= 0) {
+      Err(sqlErr(ErrState, 0, 0, "migration version must be > 0, got " + intToStr(m.version)))
+    } else if (m.version <= prev) {
+      Err(sqlErr(ErrState, 0, 0, "migrations must be strictly ascending: " + intToStr(m.version) + " after " + intToStr(prev)))
+    } else {
+      validateAscending(rest, m.version)
+    },
 }
 
 def (SqlConn c) => execStmtsRec(conn: c, stmts: List String): Result Void SqlErr =
-    match stmts {
-        Nil -> Ok(()),
-        Cons(s, rest) -> {
-            let _ = execSimple(conn, s)?;
-            execStmtsRec(conn, rest)
-        },
-    }
+  match stmts {
+    Nil -> Ok(()),
+    Cons(s, rest) -> {
+      let _ = execSimple(conn, s)?;
+      execStmtsRec(conn, rest)
+    },
+  }
 
 /// Apply all pending migrations idempotently inside a transaction, returning the number of newly applied migrations.
 /// Rejects skipped historical versions (`version < maxApplied` not present in `_schema_migrations`) or name mismatches.
 pub def (SqlConn c) => migrate(conn: c, migrations: List Migration): Result Int SqlErr = {
-    validateAscending(migrations, 0)?;
-    withTx(conn, () -> {
-        ensureMigrationsTable(conn)?;
-        let (appliedMap, maxApplied) = loadAppliedMigrations(conn)?;
-        let applied = cellNew(0);
-        let cur = cellNew(migrations);
-        let errCell: Cell (Option SqlErr) = cellNew(None);
-        let d = dbDialect(conn);
-        let insSql = "INSERT INTO _schema_migrations (version, name) VALUES ("
-            + renderPlaceholder(d, 1) + ", " + renderPlaceholder(d, 2) + ")";
-        while (match cellGet(cur) { Nil -> false, _ -> match cellGet(errCell) { None -> true, Some(_) -> false } }) {
-            match cellGet(cur) {
-                Cons(m, rest) -> {
-                    let v64 = intToI64(m.version);
-                    let vKey = i64ToStr(v64);
-                    match mapGet(appliedMap, vKey) {
-                        Some(existingName) ->
-                            if (existingName != m.name) {
-                                cellSet(errCell, Some(sqlErr(ErrState, 0, 0, "migration v" + vKey + " name mismatch: recorded '" + existingName + "', got '" + m.name + "'")))
-                            } else (),
-                        None ->
-                            if (v64 < maxApplied) {
-                                cellSet(errCell, Some(sqlErr(ErrState, 0, 0, "migration v" + vKey + " ('" + m.name + "') was skipped behind applied v" + i64ToStr(maxApplied))))
-                            } else {
-                                match execStmtsRec(conn, m.statements) {
-                                    Err(e) -> cellSet(errCell, Some(e)),
-                                    Ok(_) -> match dbExec(conn, insSql, [sqlInt(m.version), sqlText(m.name)]) {
-                                        Err(e2) -> cellSet(errCell, Some(e2)),
-                                        Ok(_) -> cellSet(applied, cellGet(applied) + 1),
-                                    },
-                                }
-                            },
-                    };
-                    cellSet(cur, rest)
-                },
-                Nil -> (),
-            }
-        };
-        match cellGet(errCell) {
-            Some(e) -> Err(e),
-            None -> Ok(cellGet(applied)),
-        }
-    })
+  validateAscending(migrations, 0)?;
+  withTx(conn, () -> {
+    ensureMigrationsTable(conn)?;
+    let (appliedMap, maxApplied) = loadAppliedMigrations(conn)?;
+    let applied = cellNew(0);
+    let cur = cellNew(migrations);
+    let errCell: Cell (Option SqlErr) = cellNew(None);
+    let d = dbDialect(conn);
+    let insSql = "INSERT INTO _schema_migrations (version, name) VALUES ("
+      + renderPlaceholder(d, 1) + ", " + renderPlaceholder(d, 2) + ")";
+    while (match cellGet(cur) { Nil -> false, _ -> match cellGet(errCell) { None -> true, Some(_) -> false } }) {
+      match cellGet(cur) {
+        Cons(m, rest) -> {
+          let v64 = intToI64(m.version);
+          let vKey = i64ToStr(v64);
+          match mapGet(appliedMap, vKey) {
+            Some(existingName) ->
+              if (existingName != m.name) {
+                cellSet(errCell, Some(sqlErr(ErrState, 0, 0, "migration v" + vKey + " name mismatch: recorded '" + existingName + "', got '" + m.name + "'")))
+              } else (),
+            None ->
+              if (v64 < maxApplied) {
+                cellSet(errCell, Some(sqlErr(ErrState, 0, 0, "migration v" + vKey + " ('" + m.name + "') was skipped behind applied v" + i64ToStr(maxApplied))))
+              } else {
+                match execStmtsRec(conn, m.statements) {
+                  Err(e) -> cellSet(errCell, Some(e)),
+                  Ok(_) -> match dbExec(conn, insSql, [sqlInt(m.version), sqlText(m.name)]) {
+                    Err(e2) -> cellSet(errCell, Some(e2)),
+                    Ok(_) -> cellSet(applied, cellGet(applied) + 1),
+                  },
+                }
+              },
+          };
+          cellSet(cur, rest)
+        },
+        Nil -> (),
+      }
+    };
+    match cellGet(errCell) {
+      Some(e) -> Err(e),
+      None -> Ok(cellGet(applied)),
+    }
+  })
 }
