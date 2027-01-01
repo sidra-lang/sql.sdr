@@ -5,7 +5,7 @@ use std.result.{Result, Ok, Err}
 use std.list.{listRev}
 use std.buf.{bufNew, bufPushByte, bufPushStr, bufToString}
 use std.str.{intToStr}
-use std.map.{Map, mapNew, mapInsert, mapGet, mapContains}
+use std.map.{Map, mapNew, mapInsert, mapGet, mapContains, mapLen}
 use sql.value.{
   SqlVal, SqlParam, SqlErr, ErrNotFound, ErrDecode, ErrSyntax,
   sqlErr, ToRow, toRowFields
@@ -52,19 +52,19 @@ pub verified def quoteIdent(dialect: SqlDialect, name: String): String
   let out = bufNew();
   bufPushByte(out, q);
   let n = strLen(name);
-  let i = cellNew(0);
-  while (cellGet(i) < n)
-    invariant cellGet(i) >= 0 && cellGet(i) <= n
+  for (idx = 0)
+    invariant idx >= 0 && idx <= n
   {
-    let idx = cellGet(i);
-    let b = strByteAt(name, idx);
-    if (b == q) {
-      bufPushByte(out, q);
-      bufPushByte(out, q)
-    } else {
-      bufPushByte(out, b)
-    };
-    cellSet(i, idx + 1)
+    if (idx < n) {
+      let b = strByteAt(name, idx);
+      if (b == q) {
+        bufPushByte(out, q);
+        bufPushByte(out, q)
+      } else {
+        bufPushByte(out, b)
+      };
+      continue(idx + 1)
+    } else ()
   };
   bufPushByte(out, q);
   let res = bufToString(out);
@@ -102,109 +102,77 @@ verified def scanQuotedLiteralEnd(
   requires n == strLen(sql) && idx >= 0 && idx < n
   ensures r -> r > idx && r <= n
 = {
-  let pos = cellNew(idx + 1);
-  let done = cellNew(false);
-  while (cellGet(pos) < n && !cellGet(done))
-    invariant cellGet(pos) > idx && cellGet(pos) <= n
+  for (j = idx + 1)
+    invariant j > idx && j <= n
   {
-    let j = cellGet(pos);
-    let c = strByteAt(sql, j);
-    let step = if (useBackslash && c == 92 && j + 1 < n) {
-      2
-    } else if (c == q) {
-      if (j + 1 < n && strByteAt(sql, j + 1) == q) {
-        2
+    if (j < n) {
+      let c = strByteAt(sql, j);
+      if (useBackslash && c == 92 && j + 1 < n) {
+        continue(j + 2)
+      } else if (c == q) {
+        if (j + 1 < n && strByteAt(sql, j + 1) == q) continue(j + 2)
+        else j + 1
       } else {
-        cellSet(done, true);
-        1
+        continue(j + 1)
       }
-    } else {
-      1
-    };
-    cellSet(pos, j + step)
-  };
-  cellGet(pos)
+    } else j
+  }
 }
 
 verified def scanBracketIdentEnd(sql: String, idx: Int, n: Int): Int
   requires n == strLen(sql) && idx >= 0 && idx < n
   ensures r -> r > idx && r <= n
-= {
-  let pos = cellNew(idx + 1);
-  let done = cellNew(false);
-  while (cellGet(pos) < n && !cellGet(done))
-    invariant cellGet(pos) > idx && cellGet(pos) <= n
-  {
-    let j = cellGet(pos);
-    let c = strByteAt(sql, j);
-    if (c == 93) cellSet(done, true) else ();
-    cellSet(pos, j + 1)
-  };
-  cellGet(pos)
+=
+  for (j = idx + 1)
+  invariant j > idx && j <= n
+{
+  if (j < n) {
+    if (strByteAt(sql, j) == 93) j + 1 else continue(j + 1)
+  } else j
 }
 
 verified def scanLineCommentEnd(sql: String, idx: Int, n: Int): Int
   requires n == strLen(sql) && idx >= 0 && idx < n
   ensures r -> r >= idx && r <= n
-= {
-  let pos = cellNew(idx);
-  while (cellGet(pos) < n && strByteAt(sql, cellGet(pos)) != 10)
-    invariant cellGet(pos) >= idx && cellGet(pos) <= n
-  {
-    let j = cellGet(pos);
-    cellSet(pos, j + 1)
-  };
-  cellGet(pos)
+=
+  for (j = idx)
+  invariant j >= idx && j <= n
+{
+  if (j < n && strByteAt(sql, j) != 10) continue(j + 1) else j
 }
 
 verified def scanBlockCommentEnd(sql: String, idx: Int, n: Int): Int
   requires n == strLen(sql) && idx >= 0 && idx < n - 1
   ensures r -> r > idx && r <= n
-= {
-  let pos = cellNew(idx + 2);
-  let closed = cellNew(false);
-  while (cellGet(pos) < n && !cellGet(closed))
-    invariant cellGet(pos) > idx && cellGet(pos) <= n
-  {
-    let j = cellGet(pos);
+=
+  for (j = idx + 2)
+  invariant j > idx && j <= n
+{
+  if (j < n) {
     let c = strByteAt(sql, j);
-    let step = if (c == 42 && j + 1 < n && strByteAt(sql, j + 1) == 47) {
-      cellSet(closed, true);
-      2
-    } else {
-      1
-    };
-    cellSet(pos, j + step)
-  };
-  cellGet(pos)
+    if (c == 42 && j + 1 < n && strByteAt(sql, j + 1) == 47) j + 2
+    else continue(j + 1)
+  } else j
 }
 
 verified def scanColonsEnd(sql: String, idx: Int, n: Int): Int
   requires n == strLen(sql) && idx >= 0 && idx < n
   ensures r -> r >= idx && r <= n
-= {
-  let pos = cellNew(idx);
-  while (cellGet(pos) < n && strByteAt(sql, cellGet(pos)) == 58)
-    invariant cellGet(pos) >= idx && cellGet(pos) <= n
-  {
-    let j = cellGet(pos);
-    cellSet(pos, j + 1)
-  };
-  cellGet(pos)
+=
+  for (j = idx)
+  invariant j >= idx && j <= n
+{
+  if (j < n && strByteAt(sql, j) == 58) continue(j + 1) else j
 }
 
 verified def scanIdentEnd(sql: String, start: Int, n: Int): Int
   requires n == strLen(sql) && start >= 0 && start <= n
   ensures r -> r >= start && r <= n
-= {
-  let j = cellNew(start);
-  while (cellGet(j) < n && isIdentCont(strByteAt(sql, cellGet(j))))
-    invariant cellGet(j) >= start && cellGet(j) <= n
-  {
-    let cur = cellGet(j);
-    cellSet(j, cur + 1)
-  };
-  cellGet(j)
+=
+  for (j = start)
+  invariant j >= start && j <= n
+{
+  if (j < n && isIdentCont(strByteAt(sql, j))) continue(j + 1) else j
 }
 
 /// Rewrite portable `:name` named parameters in `sql` into backend placeholders (`?` or `$N`)
@@ -216,84 +184,73 @@ pub verified def bindNamedSql(
   named: List SqlParam
 ): Result (String, List SqlVal) SqlErr = {
   let map: Map String SqlVal = mapNew();
-  let curP = cellNew(named);
-  while (match cellGet(curP) { Nil -> false, _ -> true }) {
-    match cellGet(curP) {
-      Cons(SqlParam(k, v), rest) -> {
-        mapInsert(map, normalizeParamKey(k), v);
-        cellSet(curP, rest)
-      },
-      Nil -> (),
-    }
-  };
+  let mapRes: Result Void SqlErr =
+    for (curP = named) {
+      match curP {
+        Cons(SqlParam(k, v), rest) -> {
+          let mk = normalizeParamKey(k);
+          if (!mapContains(map, mk) && mapLen(map) >= 805306368) {
+            Err(sqlErr(ErrSyntax, 0, 0, "too many named SQL parameters"))
+          } else {
+            mapInsert(map, mk, v);
+            continue(rest)
+          }
+        },
+        Nil -> Ok(()),
+      }
+    };
+  mapRes?;
 
   let out = bufNew();
-  let boundRev = cellNew(Nil);
-  let paramIdx = cellNew(0);
   let n = strLen(sql);
-  let i = cellNew(0);
-  let hasErr = cellNew(false);
-  let errCell: Cell (Option SqlErr) = cellNew(None);
-
-  while (cellGet(i) < n && !cellGet(hasErr))
-    invariant cellGet(i) >= 0 && cellGet(i) <= n
+  for (idx = 0, paramIdx = 0, boundRev: List SqlVal = Nil)
+    invariant idx >= 0 && idx <= n
   {
-    let idx = cellGet(i);
-    let b = strByteAt(sql, idx);
-
-    let nextI = if (b == 39 || b == 34 || b == 96) {
-      let useBackslash = (dialect == DialectMysql) || (dialect == DialectPostgres && b == 39 && isPgEscapeStringPrefix(sql, idx));
-      let endPos = scanQuotedLiteralEnd(sql, idx, n, b, useBackslash);
-      bufPushStr(out, strSlice(sql, idx, endPos));
-      endPos
-    } else if (dialect == DialectSqlite && b == 91) {
-      let endPos = scanBracketIdentEnd(sql, idx, n);
-      bufPushStr(out, strSlice(sql, idx, endPos));
-      endPos
-    } else if (b == 45 && idx + 1 < n && strByteAt(sql, idx + 1) == 45) {
-      let endPos = scanLineCommentEnd(sql, idx, n);
-      bufPushStr(out, strSlice(sql, idx, endPos));
-      endPos
-    } else if (b == 47 && idx + 1 < n && strByteAt(sql, idx + 1) == 42) {
-      let endPos = scanBlockCommentEnd(sql, idx, n);
-      bufPushStr(out, strSlice(sql, idx, endPos));
-      endPos
-    } else if (b == 58) {
-      if (idx + 1 < n && strByteAt(sql, idx + 1) == 58) {
-        let endPos = scanColonsEnd(sql, idx, n);
+    if (idx < n) {
+      let b = strByteAt(sql, idx);
+      if (b == 39 || b == 34 || b == 96) {
+        let useBackslash = (dialect == DialectMysql) || (dialect == DialectPostgres && b == 39 && isPgEscapeStringPrefix(sql, idx));
+        let endPos = scanQuotedLiteralEnd(sql, idx, n, b, useBackslash);
         bufPushStr(out, strSlice(sql, idx, endPos));
-        endPos
-      } else if (idx + 1 < n && isIdentStart(strByteAt(sql, idx + 1))) {
-        let start = idx + 1;
-        let end = scanIdentEnd(sql, start, n);
-        let pname = strSlice(sql, start, end);
-        match mapGet(map, pname) {
-          None -> {
-            cellSet(hasErr, true);
-            cellSet(errCell, Some(sqlErr(ErrSyntax, 0, 0, "missing named SQL parameter ':" + pname + "'")))
-          },
-          Some(v) -> {
-            let nextIdx = cellGet(paramIdx) + 1;
-            cellSet(paramIdx, nextIdx);
-            bufPushStr(out, renderPlaceholder(dialect, nextIdx));
-            cellSet(boundRev, Cons(v, cellGet(boundRev)))
-          },
-        };
-        end
+        continue(endPos, paramIdx, boundRev)
+      } else if (dialect == DialectSqlite && b == 91) {
+        let endPos = scanBracketIdentEnd(sql, idx, n);
+        bufPushStr(out, strSlice(sql, idx, endPos));
+        continue(endPos, paramIdx, boundRev)
+      } else if (b == 45 && idx + 1 < n && strByteAt(sql, idx + 1) == 45) {
+        let endPos = scanLineCommentEnd(sql, idx, n);
+        bufPushStr(out, strSlice(sql, idx, endPos));
+        continue(endPos, paramIdx, boundRev)
+      } else if (b == 47 && idx + 1 < n && strByteAt(sql, idx + 1) == 42) {
+        let endPos = scanBlockCommentEnd(sql, idx, n);
+        bufPushStr(out, strSlice(sql, idx, endPos));
+        continue(endPos, paramIdx, boundRev)
+      } else if (b == 58) {
+        if (idx + 1 < n && strByteAt(sql, idx + 1) == 58) {
+          let endPos = scanColonsEnd(sql, idx, n);
+          bufPushStr(out, strSlice(sql, idx, endPos));
+          continue(endPos, paramIdx, boundRev)
+        } else if (idx + 1 < n && isIdentStart(strByteAt(sql, idx + 1))) {
+          let start = idx + 1;
+          let end = scanIdentEnd(sql, start, n);
+          let pname = strSlice(sql, start, end);
+          match mapGet(map, pname) {
+            None -> Err(sqlErr(ErrSyntax, 0, 0, "missing named SQL parameter ':" + pname + "'")),
+            Some(v) -> {
+              let nextIdx = paramIdx + 1;
+              bufPushStr(out, renderPlaceholder(dialect, nextIdx));
+              continue(end, nextIdx, Cons(v, boundRev))
+            },
+          }
+        } else {
+          bufPushByte(out, b);
+          continue(idx + 1, paramIdx, boundRev)
+        }
       } else {
         bufPushByte(out, b);
-        idx + 1
+        continue(idx + 1, paramIdx, boundRev)
       }
-    } else {
-      bufPushByte(out, b);
-      idx + 1
-    };
-    cellSet(i, nextI)
-  };
-
-  match cellGet(errCell) {
-    Some(e) -> Err(e),
-    None -> Ok((bufToString(out), listRev(cellGet(boundRev)))),
+    } else Ok((bufToString(out), listRev(boundRev)))
   }
 }
 
@@ -397,26 +354,20 @@ verified def validateRowFields(opName: String, fields: List (String, SqlVal)): R
     Nil -> Err(sqlErr(ErrSyntax, 0, 0, opName + " requires at least one named field")),
     _ -> {
       let seen: Map String Bool = mapNew();
-      let cur = cellNew(fields);
-      let errCell: Cell (Option SqlErr) = cellNew(None);
-      while (match cellGet(cur) { Nil -> false, _ -> match cellGet(errCell) { None -> true, Some(_) -> false } }) {
-        match cellGet(cur) {
+      for (cur = fields) {
+        match cur {
+          Nil -> Ok(()),
           Cons((cname, _), rest) -> {
             if (!isValidColName(cname)) {
-              cellSet(errCell, Some(sqlErr(ErrSyntax, 0, 0, opName + ": invalid column name '" + cname + "' (positional tuple or unnamed fields are not supported by ToRow)")))
+              Err(sqlErr(ErrSyntax, 0, 0, opName + ": invalid column name '" + cname + "' (positional tuple or unnamed fields are not supported by ToRow)"))
             } else if (mapContains(seen, cname)) {
-              cellSet(errCell, Some(sqlErr(ErrSyntax, 0, 0, opName + ": duplicate column name '" + cname + "' (nested structs with colliding field names must be flattened)")))
+              Err(sqlErr(ErrSyntax, 0, 0, opName + ": duplicate column name '" + cname + "' (nested structs with colliding field names must be flattened)"))
             } else {
-              mapInsert(seen, cname, true)
-            };
-            cellSet(cur, rest)
+              mapInsert(seen, cname, true);
+              continue(rest)
+            }
           },
-          Nil -> (),
         }
-      };
-      match cellGet(errCell) {
-        Some(e) -> Err(e),
-        None -> Ok(()),
       }
     },
   }
@@ -428,29 +379,24 @@ pub def (SqlConn c, ToRow r) => insertRow(conn: c, table: String, rec: r): Resul
   let d = dbDialect(conn);
   let colsBuf = bufNew();
   let valsBuf = bufNew();
-  let paramsRev = cellNew(Nil);
-  let cur = cellNew(fields);
-  let idx = cellNew(0);
-  while (match cellGet(cur) { Nil -> false, _ -> true }) {
-    match cellGet(cur) {
-      Cons((cname, sv), rest) -> {
-        let i = cellGet(idx);
-        if (i > 0) {
-          bufPushStr(colsBuf, ", ");
-          bufPushStr(valsBuf, ", ")
-        } else ();
-        bufPushStr(colsBuf, quoteIdent(d, cname));
-        bufPushStr(valsBuf, renderPlaceholder(d, i + 1));
-        cellSet(paramsRev, Cons(sv, cellGet(paramsRev)));
-        cellSet(idx, i + 1);
-        cellSet(cur, rest)
-      },
-      Nil -> (),
-    }
-  };
+  let paramsRev =
+    for (cur = fields, i = 0, pRev: List SqlVal = Nil) {
+      match cur {
+        Cons((cname, sv), rest) -> {
+          if (i > 0) {
+            bufPushStr(colsBuf, ", ");
+            bufPushStr(valsBuf, ", ")
+          } else ();
+          bufPushStr(colsBuf, quoteIdent(d, cname));
+          bufPushStr(valsBuf, renderPlaceholder(d, i + 1));
+          continue(rest, i + 1, Cons(sv, pRev))
+        },
+        Nil -> pRev,
+      }
+    };
   let sqlStr = "INSERT INTO " + quoteIdent(d, table)
     + " (" + bufToString(colsBuf) + ") VALUES (" + bufToString(valsBuf) + ")";
-  dbExec(conn, sqlStr, listRev(cellGet(paramsRev)))
+  dbExec(conn, sqlStr, listRev(paramsRev))
 }
 
 verified def strInList(xs: List String, target: String): Bool = match xs {
@@ -472,50 +418,44 @@ pub def (SqlConn c, ToRow r) => upsertRow(conn: c, table: String, conflictCols: 
       let updBuf = bufNew();
       let paramsRev = cellNew(Nil);
 
-      let curC = cellNew(conflictCols);
-      let ci = cellNew(0);
-      while (match cellGet(curC) { Nil -> false, _ -> true }) {
-        match cellGet(curC) {
+      for (curC = conflictCols, ci = 0) {
+        match curC {
           Cons(cn, rest) -> {
-            if (cellGet(ci) > 0) bufPushStr(confBuf, ", ") else ();
+            if (ci > 0) bufPushStr(confBuf, ", ") else ();
             bufPushStr(confBuf, quoteIdent(d, cn));
-            cellSet(ci, cellGet(ci) + 1);
-            cellSet(curC, rest)
+            continue(rest, ci + 1)
           },
           Nil -> (),
         }
       };
 
-      let cur = cellNew(fields);
-      let idx = cellNew(0);
-      let updCnt = cellNew(0);
-      while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
-          Cons((cname, sv), rest) -> {
-            let i = cellGet(idx);
-            if (i > 0) {
-              bufPushStr(colsBuf, ", ");
-              bufPushStr(valsBuf, ", ")
-            } else ();
-            let qcol = quoteIdent(d, cname);
-            bufPushStr(colsBuf, qcol);
-            bufPushStr(valsBuf, renderPlaceholder(d, i + 1));
-            if (!strInList(conflictCols, cname)) {
-              if (cellGet(updCnt) > 0) bufPushStr(updBuf, ", ") else ();
-              if (d == DialectMysql) {
-                bufPushStr(updBuf, qcol + " = VALUES(" + qcol + ")")
-              } else {
-                bufPushStr(updBuf, qcol + " = excluded." + qcol)
-              };
-              cellSet(updCnt, cellGet(updCnt) + 1)
-            } else ();
-            cellSet(paramsRev, Cons(sv, cellGet(paramsRev)));
-            cellSet(idx, i + 1);
-            cellSet(cur, rest)
-          },
-          Nil -> (),
-        }
-      };
+      let (pRevFinal, updCntFinal) =
+        for (cur = fields, i = 0, updCnt = 0, pRev: List SqlVal = Nil) {
+          match cur {
+            Cons((cname, sv), rest) -> {
+              if (i > 0) {
+                bufPushStr(colsBuf, ", ");
+                bufPushStr(valsBuf, ", ")
+              } else ();
+              let qcol = quoteIdent(d, cname);
+              bufPushStr(colsBuf, qcol);
+              bufPushStr(valsBuf, renderPlaceholder(d, i + 1));
+              let nextUpdCnt = if (!strInList(conflictCols, cname)) {
+                if (updCnt > 0) bufPushStr(updBuf, ", ") else ();
+                if (d == DialectMysql) {
+                  bufPushStr(updBuf, qcol + " = VALUES(" + qcol + ")")
+                } else {
+                  bufPushStr(updBuf, qcol + " = excluded." + qcol)
+                };
+                updCnt + 1
+              } else updCnt;
+              continue(rest, i + 1, nextUpdCnt, Cons(sv, pRev))
+            },
+            Nil -> (pRev, updCnt),
+          }
+        };
+      let paramsRev = cellNew(pRevFinal);
+      let updCnt = cellNew(updCntFinal);
 
       let insertKw =
         if (d == DialectMysql && cellGet(updCnt) == 0) "INSERT IGNORE INTO "

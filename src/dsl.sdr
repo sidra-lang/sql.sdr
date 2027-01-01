@@ -384,23 +384,17 @@ pub verified def insertInto(table: String): InsertQuery =
 
 /// Populate columns and values from `(column, SqlVal)` field pairs.
 pub verified def setInsertFields(fields: List (String, SqlVal)): InsertQuery -> InsertQuery = (iq: InsertQuery) -> {
-  let colsRev = cellNew(Nil);
-  let valsRev = cellNew(Nil);
-  let cur = cellNew(fields);
-  while (match cellGet(cur) { Nil -> false, _ -> true }) {
-    match cellGet(cur) {
-      Cons((c, v), rest) -> {
-        cellSet(colsRev, Cons(c, cellGet(colsRev)));
-        cellSet(valsRev, Cons(v, cellGet(valsRev)));
-        cellSet(cur, rest)
-      },
-      Nil -> (),
-    }
-  };
+  let (colsRev, valsRev) =
+    for (cur = fields, cRev: List String = Nil, vRev: List SqlVal = Nil) {
+      match cur {
+        Cons((c, v), rest) -> continue(rest, Cons(c, cRev), Cons(v, vRev)),
+        Nil -> (cRev, vRev),
+      }
+    };
   MkInsertQuery {
     table: iq.table,
-    columns: listRev(cellGet(colsRev)),
-    valuesList: listRev(cellGet(valsRev)),
+    columns: listRev(colsRev),
+    valuesList: listRev(valsRev),
     conflictCols: iq.conflictCols,
     conflictUpdateCols: iq.conflictUpdateCols,
   }
@@ -496,26 +490,21 @@ verified def isSafeFnName(name: String): Bool
   let n = strLen(name);
   if (n == 0) false
   else {
-    let ok = cellNew(true);
-    let prevDot = cellNew(true);
-    let i = cellNew(0);
-    while (cellGet(i) < n && cellGet(ok))
-      invariant cellGet(i) >= 0 && cellGet(i) <= n
+    for (idx = 0, prevDot = true)
+      invariant idx >= 0 && idx <= n
     {
-      let b = strByteAt(name, cellGet(i));
-      let isAlphaNum = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95;
-      if (b == 46) {
-        if (cellGet(prevDot) || cellGet(i) + 1 == n) cellSet(ok, false) else ();
-        cellSet(prevDot, true)
-      } else if (isAlphaNum) {
-        if (cellGet(prevDot) && (b >= 48 && b <= 57)) cellSet(ok, false) else ();
-        cellSet(prevDot, false)
-      } else {
-        cellSet(ok, false)
-      };
-      cellSet(i, cellGet(i) + 1)
-    };
-    cellGet(ok)
+      if (idx < n) {
+        let b = strByteAt(name, idx);
+        let isAlphaNum = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95;
+        if (b == 46) {
+          if (prevDot || idx + 1 == n) false else continue(idx + 1, true)
+        } else if (isAlphaNum) {
+          if (prevDot && (b >= 48 && b <= 57)) false else continue(idx + 1, false)
+        } else {
+          false
+        }
+      } else true
+    }
   }
 }
 
@@ -685,20 +674,16 @@ pub verified def compileInsertChecked(dialect: SqlDialect, iq: InsertQuery): Res
     _ -> {
       let colsBuf = bufNew();
       let valsBuf = bufNew();
-      let curC = cellNew(iq.columns);
-      let idx = cellNew(0);
-      while (match cellGet(curC) { Nil -> false, _ -> true }) {
-        match cellGet(curC) {
+      for (curC = iq.columns, i = 0) {
+        match curC {
           Cons(cn, rest) -> {
-            let i = cellGet(idx);
             if (i > 0) {
               bufPushStr(colsBuf, ", ");
               bufPushStr(valsBuf, ", ")
             } else ();
             bufPushStr(colsBuf, quoteIdent(dialect, cn));
             bufPushStr(valsBuf, renderPlaceholder(dialect, i + 1));
-            cellSet(idx, i + 1);
-            cellSet(curC, rest)
+            continue(rest, i + 1)
           },
           Nil -> (),
         }
@@ -718,20 +703,17 @@ pub verified def compileInsertChecked(dialect: SqlDialect, iq: InsertQuery): Res
             else Ok(("INSERT INTO ", " ON CONFLICT (" + compileIdentList(dialect, cc, ", ") + ") DO NOTHING")),
           ucs -> {
             let ub = bufNew();
-            let curU = cellNew(ucs);
-            let ui = cellNew(0);
-            while (match cellGet(curU) { Nil -> false, _ -> true }) {
-              match cellGet(curU) {
+            for (curU = ucs, ui = 0) {
+              match curU {
                 Cons(u, rest) -> {
-                  if (cellGet(ui) > 0) bufPushStr(ub, ", ") else ();
+                  if (ui > 0) bufPushStr(ub, ", ") else ();
                   let qu = quoteIdent(dialect, u);
                   if (dialect == DialectMysql) {
                     bufPushStr(ub, qu + " = VALUES(" + qu + ")")
                   } else {
                     bufPushStr(ub, qu + " = excluded." + qu)
                   };
-                  cellSet(ui, cellGet(ui) + 1);
-                  cellSet(curU, rest)
+                  continue(rest, ui + 1)
                 },
                 Nil -> (),
               }
@@ -778,15 +760,12 @@ pub verified def compileUpdateChecked(dialect: SqlDialect, uq: UpdateQuery): Res
       bufPushStr(out, "UPDATE ");
       bufPushStr(out, quoteIdent(dialect, uq.table));
       bufPushStr(out, " SET ");
-      let cur = cellNew(uq.sets);
-      let idx = cellNew(0);
-      while (match cellGet(cur) { Nil -> false, _ -> true }) {
-        match cellGet(cur) {
+      for (cur = uq.sets, idx = 0) {
+        match cur {
           Cons((c, v), rest) -> {
-            if (cellGet(idx) > 0) bufPushStr(out, ", ") else ();
+            if (idx > 0) bufPushStr(out, ", ") else ();
             bufPushStr(out, quoteIdent(dialect, c) + " = " + nextPlaceholder(ctx, v));
-            cellSet(idx, cellGet(idx) + 1);
-            cellSet(cur, rest)
+            continue(rest, idx + 1)
           },
           Nil -> (),
         }

@@ -164,11 +164,9 @@ def testValuesAndGenericToRow(): Result Void String = {
 def makeArrStr(xs: List String): ImmArray String = {
   let n = std.control.len(xs);
   let a = arrayNew(n, "");
-  let cur = cellNew(xs);
-  let i = cellNew(0);
-  while (match cellGet(cur) { Nil -> false, _ -> true }) {
-    match cellGet(cur) {
-      Cons(h, t) -> { arraySet(a, cellGet(i), h); cellSet(i, cellGet(i) + 1); cellSet(cur, t) },
+  for (cur = xs, i = 0) {
+    match cur {
+      Cons(h, t) -> { arraySet(a, i, h); continue(t, i + 1) },
       Nil -> (),
     }
   };
@@ -178,11 +176,9 @@ def makeArrStr(xs: List String): ImmArray String = {
 def makeArrVal(xs: List SqlVal): ImmArray SqlVal = {
   let n = std.control.len(xs);
   let a = arrayNew(n, SqlNull);
-  let cur = cellNew(xs);
-  let i = cellNew(0);
-  while (match cellGet(cur) { Nil -> false, _ -> true }) {
-    match cellGet(cur) {
-      Cons(h, t) -> { arraySet(a, cellGet(i), h); cellSet(i, cellGet(i) + 1); cellSet(cur, t) },
+  for (cur = xs, i = 0) {
+    match cur {
+      Cons(h, t) -> { arraySet(a, i, h); continue(t, i + 1) },
       Nil -> (),
     }
   };
@@ -193,11 +189,9 @@ def makeArrRows(rs: List (ImmArray SqlVal)): ImmArray (ImmArray SqlVal) = {
   let n = std.control.len(rs);
   let emptyR = arrayFreeze(arrayNew(0, SqlNull));
   let a = arrayNew(n, emptyR);
-  let cur = cellNew(rs);
-  let i = cellNew(0);
-  while (match cellGet(cur) { Nil -> false, _ -> true }) {
-    match cellGet(cur) {
-      Cons(h, t) -> { arraySet(a, cellGet(i), h); cellSet(i, cellGet(i) + 1); cellSet(cur, t) },
+  for (cur = rs, i = 0) {
+    match cur {
+      Cons(h, t) -> { arraySet(a, i, h); continue(t, i + 1) },
       Nil -> (),
     }
   };

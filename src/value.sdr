@@ -24,28 +24,24 @@ verified def iaGetOr(ia: ImmArray Int, idx: Int, fallback: Int): Int
 
 verified def iaToByteList(ia: ImmArray Int): List Int = {
   let n = immArrayLen(ia);
-  let acc = cellNew(Nil);
-  let i = cellNew(n - 1);
-  while (cellGet(i) >= 0)
-    invariant cellGet(i) < n
+  for (i = n - 1, acc: List Int = Nil)
+    invariant i < n
   {
-    let idx = cellGet(i);
-    cellSet(acc, Cons(immArrayGet(ia, idx), cellGet(acc)));
-    cellSet(i, idx - 1)
-  };
-  cellGet(acc)
+    if (i >= 0) continue(i - 1, Cons(immArrayGet(ia, i), acc))
+    else acc
+  }
 }
 
 verified def iaToStr(ia: ImmArray Int): String = {
   let n = immArrayLen(ia);
   let out = bufNew();
-  let i = cellNew(0);
-  while (cellGet(i) < n)
-    invariant cellGet(i) >= 0 && cellGet(i) <= n
+  for (idx = 0)
+    invariant idx >= 0 && idx <= n
   {
-    let idx = cellGet(i);
-    bufPushByte(out, immArrayGet(ia, idx) & 255);
-    cellSet(i, idx + 1)
+    if (idx < n) {
+      bufPushByte(out, immArrayGet(ia, idx) & 255);
+      continue(idx + 1)
+    } else ()
   };
   bufToString(out)
 }
@@ -55,13 +51,13 @@ verified def iaToPtr(ia: ImmArray Int): (Ptr, Int) = {
   if (n <= 0) (ptrAllocBytes(1), 0)
   else {
     let buf = ptrAllocBytes(n);
-    let i = cellNew(0);
-    while (cellGet(i) < n)
-      invariant cellGet(i) >= 0 && cellGet(i) <= n
+    for (idx = 0)
+      invariant idx >= 0 && idx <= n
     {
-      let idx = cellGet(i);
-      ptrSetByte(buf, idx, immArrayGet(ia, idx) & 255);
-      cellSet(i, idx + 1)
+      if (idx < n) {
+        ptrSetByte(buf, idx, immArrayGet(ia, idx) & 255);
+        continue(idx + 1)
+      } else ()
     };
     (buf, n)
   }
@@ -71,16 +67,14 @@ verified def iaBytesEq(ia: ImmArray Int, ib: ImmArray Int): Bool = {
   let n = immArrayLen(ia);
   if (n != immArrayLen(ib)) false
   else {
-    let i = cellNew(0);
-    let same = cellNew(true);
-    while (cellGet(i) < n && cellGet(same))
-      invariant cellGet(i) >= 0 && cellGet(i) <= n
+    for (idx = 0)
+      invariant idx >= 0 && idx <= n
     {
-      let idx = cellGet(i);
-      if (immArrayGet(ia, idx) != immArrayGet(ib, idx)) cellSet(same, false) else ();
-      cellSet(i, idx + 1)
-    };
-    cellGet(same)
+      if (idx < n) {
+        if (immArrayGet(ia, idx) != immArrayGet(ib, idx)) false
+        else continue(idx + 1)
+      } else true
+    }
   }
 }
 
@@ -93,25 +87,18 @@ pub verified def bytesFromList(xs: List Int): SqlBytes
 = {
   let n = std.control.len(xs);
   let arr = arrayNew(n, 0);
-  let cur = cellNew(xs);
-  let hasMore = cellNew(match xs { Nil -> false, Cons(_, _) -> true });
-  let i = cellNew(0);
-  while (cellGet(i) < n && cellGet(hasMore))
-    invariant cellGet(i) >= 0 && cellGet(i) <= n
+  for (idx = 0, cur = xs)
+    invariant idx >= 0 && idx <= n
   {
-    let idx = cellGet(i);
-    match cellGet(cur) {
-      Cons(b, rest) -> {
-        arraySet(arr, idx, b & 255);
-        cellSet(cur, rest);
-        match rest {
-          Nil -> cellSet(hasMore, false),
-          Cons(_, _) -> (),
-        }
-      },
-      Nil -> cellSet(hasMore, false),
-    };
-    cellSet(i, idx + 1)
+    if (idx < n) {
+      match cur {
+        Cons(b, rest) -> {
+          arraySet(arr, idx, b & 255);
+          continue(idx + 1, rest)
+        },
+        Nil -> (),
+      }
+    } else ()
   };
   MkSqlBytes(arrayFreeze(arr))
 }
@@ -127,13 +114,13 @@ pub verified def bytesFromStr(s: String): SqlBytes
 = {
   let n = strLen(s);
   let arr = arrayNew(n, 0);
-  let i = cellNew(0);
-  while (cellGet(i) < n)
-    invariant cellGet(i) >= 0 && cellGet(i) <= n
+  for (idx = 0)
+    invariant idx >= 0 && idx <= n
   {
-    let idx = cellGet(i);
-    arraySet(arr, idx, strByteAt(s, idx) & 255);
-    cellSet(i, idx + 1)
+    if (idx < n) {
+      arraySet(arr, idx, strByteAt(s, idx) & 255);
+      continue(idx + 1)
+    } else ()
   };
   MkSqlBytes(arrayFreeze(arr))
 }
@@ -151,13 +138,13 @@ pub verified def bytesFromPtr(p: Ptr, len: Int): SqlBytes
   if (len <= 0) bytesEmpty()
   else {
     let arr = arrayNew(len, 0);
-    let i = cellNew(0);
-    while (cellGet(i) < len)
-      invariant cellGet(i) >= 0 && cellGet(i) <= len
+    for (idx = 0)
+      invariant idx >= 0 && idx <= len
     {
-      let idx = cellGet(i);
-      arraySet(arr, idx, ptrByteAt(p, idx) & 255);
-      cellSet(i, idx + 1)
+      if (idx < len) {
+        arraySet(arr, idx, ptrByteAt(p, idx) & 255);
+        continue(idx + 1)
+      } else ()
     };
     MkSqlBytes(arrayFreeze(arr))
   }
@@ -169,11 +156,11 @@ pub def withBytesPtr(bs: SqlBytes, f: (local Ptr, Int) ->[local] r / e): r / e =
     let n = immArrayLen(ia);
     let allocLen = if (n <= 0) 1 else n;
     withBytes(allocLen, (buf) -> {
-      let i = cell 0;
-      while (@i < n) {
-        let idx = @i;
-        ptrSetByte(buf, idx, immArrayGet(ia, idx) & 255);
-        i <- idx + 1
+      for (idx = 0) {
+        if (idx < n) {
+          ptrSetByte(buf, idx, immArrayGet(ia, idx) & 255);
+          continue(idx + 1)
+        } else ()
       };
       f(buf, n)
     })

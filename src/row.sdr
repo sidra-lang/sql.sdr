@@ -57,35 +57,34 @@ verified def iaRowsToList(
   rows: ImmArray (ImmArray SqlVal)
 ): List SqlRow = {
   let n = immArrayLen(rows);
-  let acc = cellNew(Nil);
-  let i = cellNew(n - 1);
-  while (cellGet(i) >= 0)
-    invariant cellGet(i) < n
+  let acc =
+    for (i = n - 1, curAcc: List SqlRow = Nil)
+    invariant i < n
   {
-    let idx = cellGet(i);
-    let r = MkSqlRow {
-      colNames: colNames,
-      colIndex: colIndex,
-      values: immArrayGet(rows, idx),
-    };
-    cellSet(acc, Cons(r, cellGet(acc)));
-    cellSet(i, idx - 1)
+    if (i >= 0) {
+      let r = MkSqlRow {
+        colNames: colNames,
+        colIndex: colIndex,
+        values: immArrayGet(rows, i),
+      };
+      continue(i - 1, Cons(r, curAcc))
+    } else curAcc
   };
-  cellGet(acc)
+  acc
 }
 
 /// Build a column-name index map from column names (first occurrence wins on duplicate names).
 pub verified def buildColIndex(names: ImmArray String): Map String Int = {
   let m: Map String Int = mapNew();
   let n = immArrayLen(names);
-  let i = cellNew(0);
-  while (cellGet(i) < n)
-    invariant cellGet(i) >= 0 && cellGet(i) <= n
+  for (idx = 0)
+    invariant idx >= 0 && idx <= n
   {
-    let idx = cellGet(i);
-    let cname = immArrayGet(names, idx);
-    if (!mapContains(m, cname)) mapInsert(m, cname, idx) else ();
-    cellSet(i, idx + 1)
+    if (idx < n) {
+      let cname = immArrayGet(names, idx);
+      if (!mapContains(m, cname)) mapInsert(m, cname, idx) else ();
+      continue(idx + 1)
+    } else ()
   };
   m
 }
@@ -234,31 +233,20 @@ verified def iaDecodeRows(
   rows: ImmArray (ImmArray SqlVal)
 ): Result (List a) SqlErr = {
   let n = immArrayLen(rows);
-  let i = cellNew(0);
-  let acc = cellNew(Nil);
-  let hasErr = cellNew(false);
-  let errOpt: Cell (Option SqlErr) = cellNew(None);
-  while (cellGet(i) < n && !cellGet(hasErr))
-    invariant cellGet(i) >= 0 && cellGet(i) <= n
+  for (idx = 0, acc: List a = Nil)
+    invariant idx >= 0 && idx <= n
   {
-    let idx = cellGet(i);
-    let r = MkSqlRow {
-      colNames: colNames,
-      colIndex: colIndex,
-      values: immArrayGet(rows, idx),
-    };
-    match decodeRow(dec, r) {
-      Ok(item) -> cellSet(acc, Cons(item, cellGet(acc))),
-      Err(e) -> {
-        cellSet(hasErr, true);
-        cellSet(errOpt, Some(e))
-      },
-    };
-    cellSet(i, idx + 1)
-  };
-  match cellGet(errOpt) {
-    Some(e) -> Err(e),
-    None -> Ok(listRev(cellGet(acc))),
+    if (idx < n) {
+      let r = MkSqlRow {
+        colNames: colNames,
+        colIndex: colIndex,
+        values: immArrayGet(rows, idx),
+      };
+      match decodeRow(dec, r) {
+        Ok(item) -> continue(idx + 1, Cons(item, acc)),
+        Err(e) -> Err(e),
+      }
+    } else Ok(listRev(acc))
   }
 }
 
